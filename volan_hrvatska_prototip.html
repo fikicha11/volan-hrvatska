@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>VOLAN HRVATSKA — Prototip</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#101820; font-family:system-ui,Segoe UI,Arial,sans-serif; }
+  #game { position:fixed; inset:0; }
+  canvas { display:block; }
+  .hud { position:fixed; z-index:3; color:white; text-shadow:0 2px 5px #000; pointer-events:none; }
+  #brand { top:14px; left:16px; font-weight:900; letter-spacing:2px; font-size:clamp(17px,3vw,25px); }
+  #brand small { display:block; font-size:10px; letter-spacing:3px; color:#f5d36b; margin-top:2px; }
+  #speedbox { right:16px; bottom:18px; text-align:right; background:#07131dcc; border:1px solid #ffffff40; border-radius:14px; padding:10px 16px; min-width:112px; }
+  #speed { font-size:38px; font-weight:800; line-height:1; }
+  #speedbox span { font-size:11px; letter-spacing:2px; color:#f5d36b; }
+  #location { left:16px; bottom:18px; background:#07131dcc; border:1px solid #ffffff40; border-radius:12px; padding:9px 13px; font-size:13px; }
+  #help { top:14px; right:16px; max-width:230px; text-align:right; font-size:12px; line-height:1.5; color:#e9f0f4; }
+  #actions { position:fixed; z-index:5; top:85px; right:16px; display:flex; gap:8px; pointer-events:auto; }
+  button { border:1px solid #ffffff55; border-radius:10px; background:#07131dcc; color:white; padding:9px 12px; font-weight:700; cursor:pointer; }
+  button:active { transform:scale(.97); }
+  #mobile { position:fixed; z-index:4; inset:auto 0 95px; display:none; justify-content:space-between; padding:0 18px; pointer-events:none; }
+  .pad { display:flex; gap:10px; }
+  .ctrl { width:62px; height:62px; border-radius:18px; font-size:23px; background:#07131dbb; pointer-events:auto; touch-action:none; }
+  #start { position:fixed; z-index:10; inset:0; display:grid; place-items:center; background:linear-gradient(#06111dcc,#06111d99), radial-gradient(ellipse at center,#3a6473,#0b1720); }
+  .card { width:min(92vw,440px); padding:28px; border:1px solid #ffffff40; border-radius:22px; background:#07131deF; box-shadow:0 20px 70px #0009; text-align:center; color:white; }
+  .card h1 { margin:0; letter-spacing:3px; font-size:30px; }
+  .card h1 b { color:#f5d36b; }
+  .card p { color:#c9d6dc; line-height:1.55; font-size:14px; }
+  .primary { background:#f5d36b; color:#17212a; border:0; padding:13px 24px; font-size:15px; }
+  #note { font-size:11px; color:#8fa2ad; margin-top:14px; }
+  @media (pointer:coarse) { #mobile { display:flex; } #help { display:none; } }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="brand" class="hud">VOLAN <span style="color:#f5d36b">HRVATSKA</span><small>PRVI PROTOTIP • SLOBODNA VOŽNJA</small></div>
+<div id="help" class="hud">W / ↑ gas &nbsp; S / ↓ kočnica<br>A / ← i D / → skretanje<br>Razmak = ručna kočnica</div>
+<div id="actions"><button id="weather">☀ Dan</button><button id="reset">↺ Reset</button></div>
+<div id="location" class="hud">📍 Jadranska magistrala · D8</div>
+<div id="speedbox" class="hud"><div id="speed">0</div><span>KM/H</span></div>
+<div id="mobile">
+  <div class="pad"><button class="ctrl" data-key="ArrowLeft">◀</button><button class="ctrl" data-key="ArrowRight">▶</button></div>
+  <div class="pad"><button class="ctrl" data-key="ArrowDown">▼</button><button class="ctrl" data-key="ArrowUp">▲</button></div>
+</div>
+<div id="start">
+  <div class="card">
+    <h1>VOLAN <b>HRVATSKA</b></h1>
+    <p>Dobrodošao u prvu probnu verziju vožnje po Hrvatskoj. Sjedni za volan i provozaj se obalnom cestom D8.</p>
+    <button class="primary" id="play">ZAPOČNI VOŽNJU</button>
+    <div id="note">Prototip u razvoju · Za najbolje iskustvo koristi računalo ili mobitel u vodoravnom položaju.</div>
+  </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r152/three.min.js"></script>
+<script>
+(() => {
+  const root=document.getElementById('game');
+  const scene=new THREE.Scene();
+  scene.background=new THREE.Color(0x91c9e5);
+  scene.fog=new THREE.Fog(0x91c9e5,70,260);
+  const camera=new THREE.PerspectiveCamera(68,innerWidth/innerHeight,.1,600);
+  camera.position.set(0,5,10);
+  const renderer=new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer.setSize(innerWidth,innerHeight);
+  renderer.shadowMap.enabled=true;
+  renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  root.appendChild(renderer.domElement);
+
+  scene.add(new THREE.HemisphereLight(0xd9efff,0x66734d,2.0));
+  const sun=new THREE.DirectionalLight(0xffffff,2.1); sun.position.set(-35,55,20); sun.castShadow=true; scene.add(sun);
+
+  const mat=(color,roughness=.85)=>new THREE.MeshStandardMaterial({color,roughness});
+  const asphalt=mat(0x343a3d), line=mat(0xf5f2dc), grass=mat(0x64834c), rock=mat(0x827b6c), sea=mat(0x2589a9), white=mat(0xf1f1e9), red=mat(0xb52d28), black=mat(0x171a1d), glass= new THREE.MeshStandardMaterial({color:0x8fb5c4,metalness:.25,roughness:.2});
+  const ground=new THREE.Mesh(new THREE.PlaneGeometry(700,700),grass); ground.rotation.x=-Math.PI/2; ground.position.y=-.12; ground.position.z=-150; ground.receiveShadow=true; scene.add(ground);
+  const ocean=new THREE.Mesh(new THREE.PlaneGeometry(500,700),sea); ocean.rotation.x=-Math.PI/2; ocean.position.set(115,-.08,-150); scene.add(ocean);
+
+  // Gently winding road built from connected segments.
+  const roadGroup=new THREE.Group(); scene.add(roadGroup);
+  const roadLen=520, roadW=10;
+  const road=new THREE.Mesh(new THREE.PlaneGeometry(roadW,roadLen,1,80),asphalt);
+  road.rotation.x=-Math.PI/2; road.position.set(0,0,-240); road.receiveShadow=true; roadGroup.add(road);
+  for(let x of [-roadW/2+.25,roadW/2-.25]){
+    const edge=new THREE.Mesh(new THREE.PlaneGeometry(.16,roadLen),line); edge.rotation.x=-Math.PI/2; edge.position.set(x,.012,-240); roadGroup.add(edge);
+  }
+  for(let z=-490;z<10;z+=12){
+    const dash=new THREE.Mesh(new THREE.PlaneGeometry(.16,5),line); dash.rotation.x=-Math.PI/2; dash.position.set(0,.02,z); roadGroup.add(dash);
+  }
+  // Coastal cliffs and roadside trees.
+  function tree(x,z,s=1){
+    const g=new THREE.Group();
+    const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.13*s,.2*s,1.4*s,7),mat(0x65462d)); trunk.position.y=.7*s; trunk.castShadow=true; g.add(trunk);
+    const crown=new THREE.Mesh(new THREE.ConeGeometry(.9*s,2.5*s,7),mat(0x315d3c)); crown.position.y=2.3*s; crown.castShadow=true; g.add(crown);
+    g.position.set(x,0,z); scene.add(g);
+  }
+  function rockMesh(x,z,s){
+    const m=new THREE.Mesh(new THREE.DodecahedronGeometry(s,0),rock); m.position.set(x,s*.5,z); m.scale.y=.7; m.castShadow=true; scene.add(m);
+  }
+  for(let z=-500;z<10;z+=13){
+    tree(-10-Math.random()*8,z, .7+Math.random()*.8);
+    if(z%26<1) rockMesh(8+Math.random()*7,z,1.5+Math.random()*2);
+  }
+  // distant coastal hills
+  for(let i=0;i<15;i++){
+    const h=new THREE.Mesh(new THREE.ConeGeometry(12+Math.random()*14,24+Math.random()*24,7),mat(0x78816b));
+    h.position.set(-45+i*8,8,-170-Math.random()*180); h.rotation.y=Math.random(); scene.add(h);
+  }
+  // Car body
+  const car=new THREE.Group(); scene.add(car);
+  const body=new THREE.Mesh(new THREE.BoxGeometry(2.05,.62,4.05),red); body.position.y=.85; body.castShadow=true; car.add(body);
+  const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.65,.8,2.0),glass); cabin.position.set(0,1.48,-.25); cabin.castShadow=true; car.add(cabin);
+  const hood=new THREE.Mesh(new THREE.BoxGeometry(1.85,.18,1.0),red); hood.position.set(0,1.05,-1.48); car.add(hood);
+  const bumper=new THREE.Mesh(new THREE.BoxGeometry(2.12,.2,.18),black); bumper.position.set(0,.55,-2.08); car.add(bumper);
+  const wheels=[];
+  for(const x of [-1.05,1.05]) for(const z of [-1.35,1.35]){
+    const w=new THREE.Mesh(new THREE.CylinderGeometry(.38,.38,.23,18),black); w.rotation.z=Math.PI/2; w.position.set(x,.48,z); w.castShadow=true; car.add(w); wheels.push(w);
+  }
+  for(const x of [-.68,.68]){
+    const lamp=new THREE.Mesh(new THREE.BoxGeometry(.38,.18,.06),mat(0xfff2c5)); lamp.position.set(x,.94,-2.06); car.add(lamp);
+  }
+  car.position.set(0,0,0);
+
+  // Croatian-style road signs (generic, not official route guidance).
+  function sign(z,title,sub){
+    const pole=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,3,8),mat(0x9da5a8)); pole.position.set(-7,1.5,z); scene.add(pole);
+    const board=new THREE.Mesh(new THREE.BoxGeometry(3.5,1.35,.12),mat(0x17633e)); board.position.set(-7,3.35,z); scene.add(board);
+    const canvas=document.createElement('canvas'); canvas.width=512; canvas.height=180;
+    const c=canvas.getContext('2d'); c.fillStyle='#17633e'; c.fillRect(0,0,512,180); c.strokeStyle='white'; c.lineWidth=8; c.strokeRect(5,5,502,170);
+    c.fillStyle='white'; c.font='bold 48px Arial'; c.textAlign='center'; c.fillText(title,256,76); c.font='30px Arial'; c.fillText(sub,256,130);
+    const tex=new THREE.CanvasTexture(canvas); const face=new THREE.Mesh(new THREE.PlaneGeometry(3.4,1.2),new THREE.MeshBasicMaterial({map:tex})); face.position.set(-7,3.35,z-.071); scene.add(face);
+  }
+  sign(-75,'SENJ','D8 · JADRANSKA MAGISTRALA');
+  sign(-285,'ZADAR','DALMACIJA');
+
+  const keys={}; addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();});
+  addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+  document.querySelectorAll('.ctrl').forEach(b=>{
+    const k=b.dataset.key.toLowerCase();
+    b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true;b.setPointerCapture(e.pointerId);});
+    ['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false));
+  });
+  let speed=0, steer=0, distance=0, night=false, last=performance.now();
+  function reset(){speed=0;steer=0;distance=0;car.position.set(0,0,0);car.rotation.y=0;}
+  document.getElementById('reset').onclick=reset;
+  document.getElementById('weather').onclick=()=>{
+    night=!night;
+    if(night){scene.background.set(0x101b35);scene.fog.color.set(0x101b35);sun.intensity=.35;scene.children.find(o=>o.isHemisphereLight).intensity=.45;document.getElementById('weather').textContent='🌙 Noć';}
+    else{scene.background.set(0x91c9e5);scene.fog.color.set(0x91c9e5);sun.intensity=2.1;scene.children.find(o=>o.isHemisphereLight).intensity=2;document.getElementById('weather').textContent='☀ Dan';}
+  };
+  document.getElementById('play').onclick=()=>document.getElementById('start').style.display='none';
+
+  function animate(now){
+    requestAnimationFrame(animate);
+    const dt=Math.min((now-last)/1000,.04); last=now;
+    const up=keys['arrowup']||keys['w'], down=keys['arrowdown']||keys['s'];
+    const left=keys['arrowleft']||keys['a'], right=keys['arrowright']||keys['d'];
+    if(up) speed=Math.min(48,speed+19*dt); else speed=Math.max(0,speed-5*dt);
+    if(down) speed=Math.max(-8,speed-30*dt);
+    if(keys[' ']) speed=Math.max(0,speed-35*dt);
+    const target=(left?1:0)-(right?1:0);
+    steer+=(target-steer)*Math.min(1,dt*5);
+    const v=speed/3.6;
+    car.rotation.y += steer*dt*(.75+Math.abs(v)*.035)*Math.sign(v||1);
+    car.position.x += Math.sin(car.rotation.y)*v*dt;
+    car.position.z -= Math.cos(car.rotation.y)*v*dt;
+    // Keep the road centered enough to remain playable.
+    car.position.x=Math.max(-9,Math.min(9,car.position.x));
+    wheels.forEach(w=>w.rotation.x-=v*dt*2.2);
+    camera.position.lerp(new THREE.Vector3(car.position.x*.55,4.4,car.position.z+9.5),.09);
+    camera.lookAt(car.position.x,1.1,car.position.z-5);
+    document.getElementById('speed').textContent=Math.round(Math.abs(speed));
+    distance+=Math.abs(v)*dt;
+    renderer.render(scene,camera);
+  }
+  requestAnimationFrame(animate);
+  addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+})();
+</script>
+</body>
+</html>
